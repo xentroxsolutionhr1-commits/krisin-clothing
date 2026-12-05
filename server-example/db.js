@@ -1,12 +1,17 @@
 ﻿require("dotenv").config();
 const { Pool } = require("pg");
 
-if (!process.env.DATABASE_URL) {
-  throw new Error("DATABASE_URL is missing from environment variables.");
+const connectionString =
+  process.env.REVIEW_TEST_DATABASE_URL || process.env.DATABASE_URL;
+
+if (!connectionString) {
+  throw new Error(
+    "REVIEW_TEST_DATABASE_URL or DATABASE_URL is missing from environment variables."
+  );
 }
 
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString,
   ssl: { rejectUnauthorized: false },
   max: 5,
   idleTimeoutMillis: 30000,

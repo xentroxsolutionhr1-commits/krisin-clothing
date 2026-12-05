@@ -65,6 +65,9 @@
             <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
             <polyline points="22,6 12,13 2,6" />
           </svg>Messages<span id="nav-unread-badge" style="display:none;margin-left:auto;background:#e11d48;color:#fff;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:700;">0</span></button>
+        <button data-tab="reviews"><svg viewBox="0 0 24 24">
+            <path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3z" />
+          </svg>Reviews</button>
 
         <button data-tab="custom-orders"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
             <path d="M12 2l2 7h7l-5.5 4 2 7L12 16l-5.5 4 2-7L3 9h7z" />
@@ -320,6 +323,18 @@
 
       <!-- REVIEWS -->
       <section class="a-tab" id="tab-reviews">
+        <div class="a-actions" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px">
+          <label for="reviews-status-filter">Status</label>
+          <select id="reviews-status-filter" class="a-input">
+            <option value="all">All reviews</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+            <option value="removed">Removed</option>
+          </select>
+          <label style="display:flex;align-items:center;gap:7px"><input type="checkbox" id="reviews-reported-filter"> Reported only</label>
+          <button type="button" class="a-btn" id="reviews-refresh">Refresh</button>
+        </div>
         <div class="a-panel" style="padding:0">
           <table class="a-table" style="padding:12px">
             <thead>
@@ -327,8 +342,10 @@
                 <th>Product</th>
                 <th>Customer</th>
                 <th>Rating</th>
-                <th>Comment</th>
+                <th>Review details</th>
                 <th>Status</th>
+                <th>Reports</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody id="reviews-body"></tbody>
@@ -768,6 +785,7 @@
       orders: ["Orders", "View and fulfil customer orders."],
       customers: ["Customers", "Everyone who has shopped with Krisin Clothing, and their account access."],
       messages: ["Messages", "Contact inquiries and customer feedback."],
+      reviews: ["Reviews", "Review customer feedback, reports, and moderation status."],
 
       users: ["Users", "Manage user logins and customer account access."],
       "custom-orders": ["Customised Orders", "Review, update, and fulfil custom printed shirt orders."]
@@ -785,9 +803,8 @@
     });
 
     /* =========================================================
-       Mock orders / customers / reviews
-       (Orders and reviews are demo data ? wiring these
-       to real records needs the backend described in the README.)
+       Mock order / customer data
+       Product reviews are loaded from the authenticated backend.
        ========================================================= */
     const DEFAULT_PAGE_SIZE = 10;
 
@@ -1177,12 +1194,6 @@
       { name: "Divya Krishnan", email: "divya.k@example.com", phone: "9876543213", pass: "divya@krish", orders: 9, ltv: 27210 },
       { name: "Kiran Das", email: "kiran.das@example.com", phone: "9876543214", pass: "kiran!999", orders: 1, ltv: 899 }
     ];
-    const REVIEWS = [
-      { product: "Minimal Oversized Tee", customer: "Aarav Menon", rating: 5, comment: "Fits exactly as described, fabric feels premium.", status: "ok" },
-      { product: "Classic Pullover Hoodie", customer: "Divya Krishnan", rating: 4, comment: "Great hoodie, wish it came in more colours.", status: "ok" },
-      { product: "Relaxed Fit Pants", customer: "Rahul Nair", rating: 5, comment: "My new everyday pants. Perfect fit.", status: "pending" }
-    ];
-
     function money(n) { return "\u20B9" + Number(n).toLocaleString("en-IN"); }
     function escapeHtml(s) { return String(s || "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m])); }
 
@@ -2332,15 +2343,6 @@
     }
 
     /* =========================================================
-       Reviews
-       ========================================================= */
-    document.getElementById("reviews-body").innerHTML = REVIEWS.map(r => `
-  <tr><td>${escapeHtml(r.product)}</td><td>${escapeHtml(r.customer)}</td><td>${"?".repeat(r.rating)}${"?".repeat(5 - r.rating)}</td>
-  <td style="max-width:260px">${escapeHtml(r.comment)}</td>
-  <td><span class="a-status ${r.status === "ok" ? "paid" : "pending"}">${r.status === "ok" ? "Published" : "Needs review"}</span></td></tr>`).join("");
-
-
-    /* =========================================================
        Users tab ? live from backend
        ========================================================= */
     let allUsers = [];
@@ -2619,25 +2621,112 @@
         const tbody = document.getElementById("reviews-body");
         if (!tbody) return;
         if (!slice.length) {
-          tbody.innerHTML = '<tr><td colspan="5"><div class="a-empty">No reviews found.</div></td></tr>';
+          tbody.innerHTML = '<tr><td colspan="7"><div class="a-empty">No reviews found.</div></td></tr>';
           return;
         }
-        tbody.innerHTML = slice.map(r => `
-          <tr>
-            <td><strong>${escapeHtml(r.product || r.product_name)}</strong></td>
-            <td>${escapeHtml(r.customer || r.customer_name)}</td>
-            <td>${"\u2605".repeat(Number(r.rating) || 5)}</td>
-            <td>${escapeHtml(r.comment || "")}</td>
-            <td><span class="a-status ${r.status === 'ok' || r.status === 'approved' ? 'ok' : 'pending'}">${escapeHtml(r.status || 'pending')}</span></td>
-          </tr>
-        `).join("");
+        tbody.innerHTML = slice.map(r => {
+          const reports = Array.isArray(r.reports) ? r.reports : [];
+          const reportDetails = reports.length
+            ? `<details><summary>${reports.length} report${reports.length === 1 ? "" : "s"}</summary>${reports.map(report =>
+              `<p><strong>${escapeHtml(report.reason)}</strong>${report.details ? `: ${escapeHtml(report.details)}` : ""}<br><small>${escapeHtml(fmtDate(report.createdAt))}</small></p>`
+            ).join("")}</details>`
+            : "—";
+          const statusClass = r.status === "approved" ? "ok" :
+            (r.status === "rejected" || r.status === "removed" ? "disabled" : "pending");
+          const reviewDetails = `
+            <details>
+              <summary>${escapeHtml(r.title || "View review")}</summary>
+              <p style="white-space:pre-wrap">${escapeHtml(r.body || "")}</p>
+              ${r.verified_purchase ? '<span class="a-status ok">Verified Purchase</span>' : ""}
+              ${r.purchased_size || r.purchased_color
+                ? `<p>Size: ${escapeHtml(r.purchased_size || "—")} · Colour: ${escapeHtml(r.purchased_color || "—")}</p>`
+                : ""}
+            </details>`;
+          return `
+            <tr>
+              <td><strong>${escapeHtml(r.product_name || "Deleted product")}</strong><br><small>${escapeHtml(r.product_id)}</small></td>
+              <td>${escapeHtml(r.customer_display_name || "Customer")}</td>
+              <td><span style="color:#b8863a">${"★".repeat(Math.max(0, Math.min(5, Number(r.rating) || 0)))}</span></td>
+              <td style="max-width:280px">${reviewDetails}</td>
+              <td><span class="a-status ${statusClass}">${escapeHtml(r.status)}</span></td>
+              <td>${reportDetails}</td>
+              <td>
+                <div style="display:flex;gap:5px;flex-wrap:wrap">
+                  <button type="button" class="a-btn small primary" data-review-status="approved" data-review-id="${escapeHtml(r.id)}">Approve</button>
+                  <button type="button" class="a-btn small" data-review-status="rejected" data-review-id="${escapeHtml(r.id)}">Reject</button>
+                  <button type="button" class="a-btn small danger" data-review-status="removed" data-review-id="${escapeHtml(r.id)}">Remove</button>
+                </div>
+              </td>
+            </tr>`;
+        }).join("");
       }
     });
 
     function renderReviews(list) {
-      const reviews = list || REVIEWS;
-      reviewsPaginator.setItems(reviews);
+      reviewsPaginator.setItems(list || []);
     }
+
+    async function fetchAdminReviews() {
+      const token = getAdminToken();
+      const tbody = document.getElementById("reviews-body");
+      if (!token) {
+        tbody.innerHTML = '<tr><td colspan="7"><div class="a-empty">Admin sign-in is required to load reviews.</div></td></tr>';
+        return;
+      }
+      tbody.innerHTML = '<tr><td colspan="7"><div class="a-empty">Loading reviews…</div></td></tr>';
+      const status = document.getElementById("reviews-status-filter").value;
+      const reported = document.getElementById("reviews-reported-filter").checked;
+      const allReviews = [];
+      let total = 0;
+      let page = 1;
+      try {
+        do {
+          const query = new URLSearchParams({ status, page: String(page), limit: "50" });
+          if (reported) query.set("reported", "true");
+          const response = await fetch(`${ADMIN_API}/api/admin/reviews?${query}`, {
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error || "Could not load reviews.");
+          const batch = Array.isArray(data.reviews) ? data.reviews : [];
+          allReviews.push(...batch);
+          total = Number(data.total) || 0;
+          page += 1;
+          if (!batch.length) break;
+        } while (allReviews.length < total);
+        renderReviews(allReviews);
+      } catch (error) {
+        console.error("Fetch admin reviews error:", error);
+        tbody.innerHTML = `<tr><td colspan="7"><div class="a-empty" style="color:#ef4444">${escapeHtml(error.message)}</div></td></tr>`;
+      }
+    }
+
+    document.getElementById("reviews-refresh").addEventListener("click", fetchAdminReviews);
+    document.getElementById("reviews-status-filter").addEventListener("change", fetchAdminReviews);
+    document.getElementById("reviews-reported-filter").addEventListener("change", fetchAdminReviews);
+    document.getElementById("reviews-body").addEventListener("click", async event => {
+      const button = event.target.closest("[data-review-status]");
+      if (!button) return;
+      const token = getAdminToken();
+      button.disabled = true;
+      try {
+        const response = await fetch(`${ADMIN_API}/api/admin/reviews/${encodeURIComponent(button.dataset.reviewId)}/status`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({ status: button.dataset.reviewStatus })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not update review.");
+        toast(`Review ${button.dataset.reviewStatus}.`);
+        fetchAdminReviews();
+      } catch (error) {
+        toast(error.message || "Could not update review.", "error");
+        button.disabled = false;
+      }
+    });
 
 async function fetchMessages() {
       const token = getAdminToken();
@@ -2806,6 +2895,9 @@ async function fetchMessages() {
       if (e.target.closest('[data-tab="messages"]')) {
         fetchMessages();
       }
+      if (e.target.closest('[data-tab="reviews"]')) {
+        fetchAdminReviews();
+      }
       if (e.target.closest('[data-tab="custom-orders"]')) {
         fetchCustomOrders();
       }
@@ -2817,7 +2909,7 @@ async function fetchMessages() {
     refreshProductViews();
     renderOrders();
     renderCustomers();
-    renderReviews();
+    fetchAdminReviews();
     renderCustomOrders();
     fetchBackendData();
     fetchUsers(); // Preload users on dashboard open

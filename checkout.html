@@ -529,10 +529,37 @@
           const headers = { "Content-Type": "application/json" };
           if (token) headers["Authorization"] = `Bearer ${token}`;
 
+          let reviewClaimToken = "";
+          const reviewClaimsKey = "krisin_review_claims_v1";
+          const itemProductIds = orderedItems
+            .map(item => String(item.productId || item.id || ""))
+            .filter(Boolean);
+          try {
+            const claims = JSON.parse(localStorage.getItem(reviewClaimsKey) || "[]");
+            const existingClaim = Array.isArray(claims)
+              ? claims.find(claim => claim.orderId === orderId)
+              : null;
+            if (existingClaim && /^[A-Za-z0-9_-]{43,128}$/.test(existingClaim.token || "")) {
+              reviewClaimToken = existingClaim.token;
+            }
+          } catch (claimError) {
+            console.error("Could not read guest review claim:", claimError);
+          }
+          if (!reviewClaimToken && window.crypto && window.crypto.getRandomValues) {
+            const random = new Uint8Array(32);
+            window.crypto.getRandomValues(random);
+            const bytes = Array.from(random, value => String.fromCharCode(value)).join("");
+            reviewClaimToken = btoa(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+          }
+
+          const orderPayload = reviewClaimToken
+            ? { ...orderData, review_claim_token: reviewClaimToken }
+            : orderData;
+
           const response = await fetch(`${apiBase}/api/orders`, {
             method: "POST",
             headers,
-            body: JSON.stringify(orderData)
+            body: JSON.stringify(orderPayload)
           });
 
           const result = await response.json().catch(() => ({}));
@@ -555,6 +582,18 @@
             payCta.disabled = false;
             renderSummary();
             return;
+          }
+
+          if (reviewClaimToken) {
+            try {
+              const claims = JSON.parse(localStorage.getItem(reviewClaimsKey) || "[]");
+              const nextClaims = (Array.isArray(claims) ? claims : [])
+                .filter(claim => claim.orderId !== orderId);
+              nextClaims.push({ orderId, token: reviewClaimToken, productIds: itemProductIds });
+              localStorage.setItem(reviewClaimsKey, JSON.stringify(nextClaims.slice(-30)));
+            } catch (claimError) {
+              console.error("Could not save guest review claim:", claimError);
+            }
           }
 
           localStorage.removeItem("krisin_pending_order_v1");

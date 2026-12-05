@@ -175,6 +175,7 @@
       document.getElementById("page-title").textContent = product.name + " | Krisin Clothing";
 
       let activeImg = 0;
+      let activeColor = product.colors && product.colors[0] ? product.colors[0].name : "";
       let activeSize = product.sizes.find(s => !product.outOfStock.includes(s)) || product.sizes[0];
       let qty = 1;
 
@@ -184,6 +185,12 @@
         if (!str || !String(str).trim()) return `<p>${fallback || "Not specified."}</p>`;
         const escaped = String(str).replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
         return `<p style="white-space: pre-line;">${escaped}</p>`;
+      }
+
+      function escapeHtml(value) {
+        return String(value == null ? "" : value).replace(/[&<>"']/g, m => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        }[m]));
       }
 
       function accordionHTML() {
@@ -216,8 +223,19 @@
       <div class="pdp-info">
         <span class="eyebrow">${product.category}</span>
         <h1>${product.name}</h1>
+        <a class="pdp-review-link" id="pdp-rating" href="#reviews-section" aria-label="Customer rating"></a>
         <div class="pdp-price mono-price">${product.compareAt ? `<del>${formatPrice(product.compareAt)}</del> <span class="sale-price">${formatPrice(product.price)}</span>` : formatPrice(product.price)}</div>
 
+        ${product.colors && product.colors.length ? `
+        <div class="option-row">
+          <div class="label-line"><span>Colour: ${escapeHtml(activeColor)}</span></div>
+          <div class="pdp-color-options">
+            ${product.colors.map(c => {
+              const swatch = /^#[0-9a-f]{3,8}$/i.test(c.hex || "") ? c.hex : "#dedad2";
+              return `<button type="button" class="pdp-color-option ${c.name === activeColor ? "active" : ""}" data-color="${escapeHtml(c.name)}" aria-label="${escapeHtml(c.name)}" title="${escapeHtml(c.name)}"><span style="background-color:${swatch}"></span></button>`;
+            }).join("")}
+          </div>
+        </div>` : ""}
 
         <div class="option-row">
           <div class="label-line"><span>Size: ${activeSize}</span><a href="#size-guide" class="link-underline" style="border-color:var(--stone)">Size Guide</a></div>
@@ -248,17 +266,26 @@
         <p class="sub" style="font-size:12.5px;color:var(--stone)" id="size-guide">${product.stock > 10 ? "In stock, ready to ship." : `Only ${product.stock} left, order soon.`}</p>
 
         <div style="margin-top:30px">${accordionHTML()}</div>
-        <section class="section" id="reviews-section" style="margin-top:20px;">
-          <h2 class="heading">Customer Reviews</h2>
-          <div id="reviews-summary"></div>
-          <div id="reviews-list"></div>
-          <button class="btn btn-primary" id="write-review-btn" style="margin-top:15px; display:none;">Write a Review</button>
-        </section>
       </div>
-    </div>`;
+    </div>
+    <section class="product-reviews section" id="reviews-section" aria-labelledby="reviews-title">
+      <div class="reviews-heading">
+        <div><span class="eyebrow">From the community</span><h2 class="heading" id="reviews-title">Customer Reviews</h2></div>
+        <button class="btn btn-outline" id="write-review-btn" type="button">Write a Review</button>
+      </div>
+      <p class="reviews-state" id="review-write-message"></p>
+      <div id="reviews-summary" aria-live="polite"></div>
+      <div id="reviews-list" aria-live="polite"></div>
+      <p class="reviews-state" id="reviews-state" role="status">Loading reviews…</p>
+      <button class="btn btn-outline reviews-load-more" id="reviews-load-more" type="button" hidden>Load more reviews</button>
+    </section>`;
 
         root.querySelectorAll(".pdp-thumbs button").forEach(b => b.addEventListener("click", () => { activeImg = +b.dataset.img; render(); }));
         root.querySelectorAll(".size-box:not(.disabled)").forEach(b => b.addEventListener("click", () => { activeSize = b.dataset.size; render(); }));
+        root.querySelectorAll(".pdp-color-option").forEach(b => b.addEventListener("click", () => {
+          activeColor = b.dataset.color;
+          render();
+        }));
         root.querySelector('[data-qty="inc"]').addEventListener("click", () => { qty++; render(); });
         root.querySelector('[data-qty="dec"]').addEventListener("click", () => { if (qty > 1) qty--; render(); });
         root.querySelector("#wish-btn").addEventListener("click", () => {
@@ -267,131 +294,376 @@
           render();
         });
         root.querySelector("#add-to-cart").addEventListener("click", () => {
-          STORE.addToCart(product.id, "", activeSize, qty);
+          STORE.addToCart(product.id, activeColor, activeSize, qty);
           showToast("Added to your bag");
         });
         root.querySelector("#buy-now").addEventListener("click", () => {
-          STORE.addToCart(product.id, "", activeSize, qty);
+          STORE.addToCart(product.id, activeColor, activeSize, qty);
           window.location.href = "checkout.html";
         });
         root.querySelectorAll(".accordion-head").forEach(h => h.addEventListener("click", () => {
   h.closest(".accordion-item").classList.toggle("open");
 }));
 
-// Load and display product reviews
-function loadReviews() {
-  fetch(`/api/products/${product.id}/reviews`)
-    .then(res => res.json())
-    .then(data => {
-      const summaryEl = document.getElementById('reviews-summary');
-      const listEl = document.getElementById('reviews-list');
-      summaryEl.innerHTML = '';
-      listEl.innerHTML = '';
-      if (data.reviewCount) {
-        summaryEl.innerHTML = `<div class="rating-summary"><span class="average">${data.averageRating} ★</span> (${data.reviewCount} reviews)</div>`;
-      } else {
-        summaryEl.textContent = 'No reviews yet.';
-      }
-      data.reviews.forEach(r => {
-        const div = document.createElement('div');
-        div.className = 'review-item';
-        const nameEl = document.createElement('strong');
-        nameEl.textContent = r.customer_name || 'Anonymous';
-        const ratingEl = document.createElement('span');
-        ratingEl.className = 'rating';
-        ratingEl.textContent = '★'.repeat(r.rating) + '☆'.repeat(5 - r.rating);
-        const commentEl = document.createElement('p');
-        commentEl.textContent = r.comment || '';
-        div.appendChild(nameEl);
-        div.appendChild(document.createTextNode(' '));
-        div.appendChild(ratingEl);
-        div.appendChild(commentEl);
-        listEl.appendChild(div);
-      });
-      updateWriteReviewButton(data.reviews.map(r => r.order_id));
-    })
-    .catch(err => console.error('Failed to load reviews', err));
+const reviewList = document.getElementById("reviews-list");
+const reviewSummary = document.getElementById("reviews-summary");
+const reviewState = document.getElementById("reviews-state");
+const reviewWriteMessage = document.getElementById("review-write-message");
+const loadMoreReviewsButton = document.getElementById("reviews-load-more");
+let reviewPage = 0;
+let reviewHasMore = false;
+let reviewLoading = false;
+
+function getReviewApiBase() {
+  return window.AUTH && AUTH.getApiBase ? AUTH.getApiBase() : "";
 }
 
-// Show Write Review button if customer has a delivered order for this product without a review
-function updateWriteReviewButton(existingOrderIds) {
-  const btn = document.getElementById('write-review-btn');
-  btn.style.display = 'none';
-  if (!window.AUTH || !AUTH.isCustomerLoggedIn()) return;
-  const token = AUTH.getCustomerToken();
-  fetch('/api/customer/orders', {
-    headers: { Authorization: `Bearer ${token}` }
-  })
-    .then(res => res.json())
-    .then(orders => {
-      const eligible = orders.find(o => {
-        const status = (o.status || '').toLowerCase();
-        const items = o.items_json ? JSON.parse(o.items_json) : [];
-        const hasProduct = items.some(i => i.id === product.id);
-        return status === 'delivered' && hasProduct && !existingOrderIds.includes(o.id);
-      });
-      if (eligible) {
-        btn.style.display = 'inline-block';
-        btn.onclick = () => showReviewForm(eligible.id);
-      }
-    })
-    .catch(err => console.error('Failed to check orders', err));
+function getProductReviewClaim() {
+  try {
+    const claims = JSON.parse(localStorage.getItem("krisin_review_claims_v1") || "[]");
+    const claim = Array.isArray(claims) && claims.find(item =>
+      item && item.productIds && item.productIds.map(String).includes(String(product.id))
+    );
+    return claim ? claim.token || "" : "";
+  } catch (error) {
+    console.error("Could not read guest review claim:", error);
+    return "";
+  }
 }
 
-// Simple modal for submitting a review
-function showReviewForm(orderId) {
-  const overlay = document.createElement('div');
-  overlay.className = 'review-modal-overlay';
+function getReviewGuestKey() {
+  const storageKey = "krisin_review_guest_key_v1";
+  try {
+    const storedKey = localStorage.getItem(storageKey);
+    if (storedKey && /^[A-Za-z0-9_-]{43}$/.test(storedKey)) return storedKey;
+    if (!window.crypto || !window.crypto.getRandomValues) {
+      throw new Error("Secure random identity generation is unavailable.");
+    }
+    const bytes = window.crypto.getRandomValues(new Uint8Array(32));
+    const binary = Array.from(bytes, byte => String.fromCharCode(byte)).join("");
+    const guestKey = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    localStorage.setItem(storageKey, guestKey);
+    return guestKey;
+  } catch (error) {
+    console.error("Could not access anonymous review identity:", error);
+    throw new Error("Your browser could not save an anonymous review identity. Enable local storage and try again.");
+  }
+}
+
+function getReviewHeaders(json = false) {
+  const headers = {};
+  if (json) headers["Content-Type"] = "application/json";
+  const customerToken = window.AUTH && AUTH.getCustomerToken ? AUTH.getCustomerToken() : "";
+  if (customerToken) headers.Authorization = `Bearer ${customerToken}`;
+  else headers["X-Review-Guest-Key"] = getReviewGuestKey();
+  const claim = getProductReviewClaim();
+  if (claim) headers["X-Review-Claim"] = claim;
+  return headers;
+}
+
+function formatReviewDate(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
+
+function addReviewStars(parent, rating, className = "") {
+  const stars = document.createElement("span");
+  stars.className = `review-stars ${className}`.trim();
+  stars.textContent = `${"★".repeat(Math.max(0, Math.min(5, Number(rating) || 0)))}${"☆".repeat(5 - Math.max(0, Math.min(5, Number(rating) || 0)))}`;
+  stars.setAttribute("aria-label", `${Number(rating) || 0} out of 5 stars`);
+  parent.appendChild(stars);
+}
+
+function updateProductRating(data) {
+  const ratingLink = document.getElementById("pdp-rating");
+  if (!ratingLink) return;
+  ratingLink.replaceChildren();
+  if (!data.reviewCount) {
+    ratingLink.textContent = "Be the first to review";
+    return;
+  }
+  addReviewStars(ratingLink, Math.round(data.averageRating));
+  const count = document.createElement("span");
+  count.textContent = `${Number(data.averageRating).toFixed(1)} · ${data.reviewCount} ${data.reviewCount === 1 ? "review" : "reviews"}`;
+  ratingLink.appendChild(count);
+}
+
+function renderReviewSummary(data) {
+  reviewSummary.replaceChildren();
+  const wrap = document.createElement("div");
+  wrap.className = "reviews-overview";
+
+  const overall = document.createElement("div");
+  overall.className = "reviews-overall";
+  const average = document.createElement("strong");
+  average.className = "reviews-average";
+  average.textContent = Number(data.reviewCount) ? Number(data.averageRating).toFixed(1) : "—";
+  overall.appendChild(average);
+  addReviewStars(overall, Math.round(data.averageRating));
+  const count = document.createElement("span");
+  count.textContent = `${data.reviewCount} ${data.reviewCount === 1 ? "customer review" : "customer reviews"}`;
+  overall.appendChild(count);
+  wrap.appendChild(overall);
+
+  const distribution = document.createElement("div");
+  distribution.className = "rating-distribution";
+  [5, 4, 3, 2, 1].forEach(star => {
+    const amount = Number(data.ratingDistribution && data.ratingDistribution[star]) || 0;
+    const row = document.createElement("div");
+    row.className = "rating-distribution-row";
+    const label = document.createElement("span");
+    label.textContent = `${star} star`;
+    const track = document.createElement("span");
+    track.className = "rating-bar-track";
+    const fill = document.createElement("span");
+    fill.className = "rating-bar-fill";
+    fill.style.width = `${data.reviewCount ? Math.min(100, amount / data.reviewCount * 100) : 0}%`;
+    track.appendChild(fill);
+    const value = document.createElement("span");
+    value.textContent = String(amount);
+    row.append(label, track, value);
+    distribution.appendChild(row);
+  });
+  wrap.appendChild(distribution);
+  reviewSummary.appendChild(wrap);
+}
+
+async function postReviewAction(path, options = {}) {
+  const response = await fetch(`${getReviewApiBase()}${path}`, {
+    ...options,
+    headers: { ...getReviewHeaders(Boolean(options.body)), ...(options.headers || {}) }
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "That action could not be completed.");
+  return data;
+}
+
+function appendReview(review) {
+  const card = document.createElement("article");
+  card.className = "review-card";
+
+  const top = document.createElement("div");
+  top.className = "review-card-top";
+  const identity = document.createElement("div");
+  identity.className = "review-author";
+  const name = document.createElement("strong");
+  name.textContent = review.customer_display_name || "Customer";
+  identity.appendChild(name);
+  if (review.verified_purchase) {
+    const verified = document.createElement("span");
+    verified.className = "verified-purchase";
+    verified.textContent = "Verified Purchase";
+    identity.appendChild(verified);
+  }
+  top.appendChild(identity);
+  const date = document.createElement("time");
+  date.dateTime = review.created_at;
+  date.textContent = formatReviewDate(review.created_at);
+  top.appendChild(date);
+  card.appendChild(top);
+
+  const rating = document.createElement("div");
+  rating.className = "review-card-rating";
+  addReviewStars(rating, review.rating);
+  card.appendChild(rating);
+
+  const title = document.createElement("h3");
+  title.textContent = review.title || "";
+  card.appendChild(title);
+  const body = document.createElement("p");
+  body.className = "review-body";
+  body.textContent = review.body || "";
+  card.appendChild(body);
+
+  if (review.purchased_size || review.purchased_color) {
+    const variant = document.createElement("p");
+    variant.className = "review-variant";
+    variant.textContent = [
+      review.purchased_size && `Size: ${review.purchased_size}`,
+      review.purchased_color && `Colour: ${review.purchased_color}`
+    ].filter(Boolean).join(" · ");
+    card.appendChild(variant);
+  }
+
+  const controls = document.createElement("div");
+  controls.className = "review-controls";
+  const helpful = document.createElement("button");
+  helpful.type = "button";
+  helpful.textContent = `Helpful (${Number(review.helpful_count) || 0})`;
+  helpful.addEventListener("click", async () => {
+    helpful.disabled = true;
+    try {
+      await postReviewAction(`/api/reviews/${encodeURIComponent(review.id)}/helpful`, { method: "POST" });
+      helpful.textContent = `Helpful (${(Number(review.helpful_count) || 0) + 1})`;
+      showToast("Thanks for helping other customers.");
+    } catch (error) {
+      showToast(error.message, "error");
+      helpful.disabled = false;
+    }
+  });
+  const report = document.createElement("button");
+  report.type = "button";
+  report.className = "review-report-button";
+  report.textContent = "Report";
+  report.addEventListener("click", () => showReportForm(review.id));
+  controls.append(helpful, report);
+  card.appendChild(controls);
+  reviewList.appendChild(card);
+}
+
+async function loadReviews(loadMore = false) {
+  if (reviewLoading) return;
+  reviewLoading = true;
+  const requestedPage = loadMore ? reviewPage + 1 : 1;
+  reviewState.textContent = "Loading reviews…";
+  if (!loadMore) reviewList.replaceChildren();
+  loadMoreReviewsButton.disabled = true;
+  try {
+    const response = await fetch(
+      `${getReviewApiBase()}/api/products/${encodeURIComponent(product.id)}/reviews?page=${requestedPage}&limit=10`
+    );
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Reviews could not be loaded.");
+    if (!loadMore) renderReviewSummary(data);
+    updateProductRating(data);
+    data.reviews.forEach(appendReview);
+    reviewPage = requestedPage;
+    reviewHasMore = Boolean(data.hasMore);
+    reviewState.textContent = data.reviewCount ? "" : "No reviews yet. Your experience can help someone choose well.";
+    loadMoreReviewsButton.hidden = !reviewHasMore;
+  } catch (error) {
+    console.error("Load product reviews failed:", error);
+    reviewState.textContent = error.message || "Reviews could not be loaded. Please try again.";
+  } finally {
+    reviewLoading = false;
+    loadMoreReviewsButton.disabled = false;
+  }
+}
+
+function showReviewForm() {
+  const overlay = document.createElement("div");
+  overlay.className = "review-modal-overlay";
   overlay.innerHTML = `
-    <div class="review-modal">
-      <h3>Write a Review</h3>
-      <label>Rating: <select id="review-rating">
-        <option value="5">5 ★</option>
-        <option value="4">4 ★</option>
-        <option value="3">3 ★</option>
-        <option value="2">2 ★</option>
-        <option value="1">1 ★</option>
-      </select></label>
-      <br/>
-      <label>Comment:<br/><textarea id="review-comment" rows="4" style="width:100%;"></textarea></label>
-      <br/>
-      <button id="submit-review" class="btn btn-primary">Submit</button>
-      <button id="cancel-review" class="btn btn-outline">Cancel</button>
-    </div>`;
+    <form class="review-modal review-submission-form" aria-labelledby="review-form-title">
+      <button class="review-modal-close" type="button" aria-label="Close review form">×</button>
+      <span class="eyebrow">Your experience matters</span>
+      <h3 id="review-form-title">Write a Review</h3>
+      <label class="review-form-label" for="review-display-name">Your display name</label>
+      <input id="review-display-name" name="displayName" maxlength="80" autocomplete="nickname" required>
+      <label class="review-form-label">Your rating</label>
+      <div class="review-star-picker" role="group" aria-label="Choose a rating">
+        ${[1, 2, 3, 4, 5].map(star => `<button type="button" data-rating="${star}" aria-label="${star} star${star === 1 ? "" : "s"}">★</button>`).join("")}
+      </div>
+      <label class="review-form-label" for="review-title">Review title</label>
+      <input id="review-title" name="title" maxlength="120" required>
+      <label class="review-form-label" for="review-body">Your review</label>
+      <textarea id="review-body" name="body" rows="5" maxlength="2000" required></textarea>
+      <p class="review-form-note">Purchased size and colour are attached from your paid order when available.</p>
+      <p class="review-form-error" role="alert"></p>
+      <button class="btn btn-primary" type="submit">Submit review</button>
+    </form>`;
   document.body.appendChild(overlay);
-  document.getElementById('cancel-review').onclick = () => overlay.remove();
-  document.getElementById('submit-review').onclick = () => {
-    const rating = document.getElementById('review-rating').value;
-    const comment = document.getElementById('review-comment').value.trim();
-    const token = AUTH.getCustomerToken();
-    fetch('/api/reviews', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify({
-        product: product.id,
-        orderId,
-        rating,
-        comment
-      })
-    })
-      .then(res => res.json())
-      .then(resp => {
-        if (resp.error) {
-          alert(resp.error);
-        } else {
-          alert('Review submitted for approval.');
-          overlay.remove();
-          loadReviews();
-        }
-      })
-      .catch(err => console.error('Submit review failed', err));
-  };
+  const form = overlay.querySelector("form");
+  const errorMessage = overlay.querySelector(".review-form-error");
+  let selectedRating = 0;
+  const starButtons = Array.from(overlay.querySelectorAll("[data-rating]"));
+  const paintStars = rating => starButtons.forEach(button => {
+    const active = Number(button.dataset.rating) <= rating;
+    button.classList.toggle("selected", active);
+    button.setAttribute("aria-pressed", String(Number(button.dataset.rating) === rating));
+  });
+  starButtons.forEach(button => button.addEventListener("click", () => {
+    selectedRating = Number(button.dataset.rating);
+    paintStars(selectedRating);
+  }));
+  overlay.querySelector(".review-modal-close").addEventListener("click", () => overlay.remove());
+  overlay.addEventListener("click", event => {
+    if (event.target === overlay) overlay.remove();
+  });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    errorMessage.textContent = "";
+    if (!selectedRating) {
+      errorMessage.textContent = "Choose a star rating before submitting.";
+      return;
+    }
+    const submit = form.querySelector('[type="submit"]');
+    submit.disabled = true;
+    try {
+      const result = await postReviewAction("/api/reviews", {
+        method: "POST",
+        body: JSON.stringify({
+          productId: product.id,
+          displayName: form.querySelector("#review-display-name").value,
+          rating: selectedRating,
+          title: form.querySelector("#review-title").value,
+          body: form.querySelector("#review-body").value
+        })
+      });
+      overlay.remove();
+      showToast(result.message || "Review submitted for moderation.");
+    } catch (error) {
+      errorMessage.textContent = error.message;
+      submit.disabled = false;
+    }
+  });
 }
 
-// Initial load of reviews
+function showReportForm(reviewId) {
+  const overlay = document.createElement("div");
+  overlay.className = "review-modal-overlay";
+  overlay.innerHTML = `
+    <form class="review-modal review-report-form">
+      <button class="review-modal-close" type="button" aria-label="Close report form">×</button>
+      <span class="eyebrow">Community care</span>
+      <h3>Report this review</h3>
+      <label class="review-form-label" for="report-reason">Reason</label>
+      <select id="report-reason" required>
+        <option value="inappropriate">Inappropriate content</option>
+        <option value="fake">Appears to be fake</option>
+        <option value="abusive">Abusive or harmful</option>
+        <option value="other">Other concern</option>
+      </select>
+      <label class="review-form-label" for="report-details">Additional detail (optional)</label>
+      <textarea id="report-details" rows="3" maxlength="500"></textarea>
+      <p class="review-form-error" role="alert"></p>
+      <button class="btn btn-primary" type="submit">Send report</button>
+    </form>`;
+  document.body.appendChild(overlay);
+  const form = overlay.querySelector("form");
+  overlay.querySelector(".review-modal-close").addEventListener("click", () => overlay.remove());
+  overlay.addEventListener("click", event => {
+    if (event.target === overlay) overlay.remove();
+  });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const submit = form.querySelector('[type="submit"]');
+    const errorMessage = form.querySelector(".review-form-error");
+    submit.disabled = true;
+    try {
+      const result = await postReviewAction(`/api/reviews/${encodeURIComponent(reviewId)}/reports`, {
+        method: "POST",
+        body: JSON.stringify({
+          reason: form.querySelector("#report-reason").value,
+          details: form.querySelector("#report-details").value
+        })
+      });
+      overlay.remove();
+      showToast(result.message || "Report sent to moderation.");
+    } catch (error) {
+      errorMessage.textContent = error.message;
+      submit.disabled = false;
+    }
+  });
+}
+
+document.getElementById("write-review-btn").addEventListener("click", () => {
+  reviewWriteMessage.textContent = "";
+  showReviewForm();
+});
+loadMoreReviewsButton.addEventListener("click", () => loadReviews(true));
 loadReviews();
       }
 

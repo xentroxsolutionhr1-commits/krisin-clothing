@@ -12,3 +12,6 @@ changed-files.txt
 uploads/*
 !uploads/artworks/
 !uploads/artworks/.gitkeep
+
+# Local production environment backup
+server-example/.env.production-backup

@@ -72,3 +72,29 @@ files larger than 10 MB, and returns Cloudinary's HTTPS `secure_url`.
 
 
 - **Sample Customer:** Register a new customer via the **Sign Up** button on the store.
+
+## Product reviews
+
+The active PostgreSQL backend exposes approved product reviews at
+`GET /api/products/:id/reviews`. Guests can submit unverified reviews through
+`POST /api/reviews` without signing in, using an anonymous browser identity;
+signed-in customers can also submit unverified reviews. A valid paid-order
+claim is optional for ordinary reviews. Only a valid claim for a paid order
+containing the product establishes Verified Purchase status and attaches the
+purchased variants. Checkout creates a high-entropy per-order claim; the
+backend stores only its SHA-256 hash after verifying payment. Reviews remain
+pending until an administrator moderates them in the Reviews tab.
+`POST /api/reviews/:id/helpful` and `POST /api/reviews/:id/reports` support
+signed-in customers, anonymous guest browser keys, and valid paid-order
+claims; neither action requires customer registration or a purchase. The
+database enforces one helpful vote and one report per actor identity per
+review. Anonymous browser identity can be reset by clearing browser storage
+and is not strong anti-abuse protection. Admin moderation is available at
+`GET /api/admin/reviews` and `PATCH /api/admin/reviews/:id/status`; those
+endpoints use the existing admin JWT authorization.
+
+Before deploying the review-enabled backend, have an authorized operator
+review and apply `server-example/migrations/20261204_product_reviews.sql` to
+the intended PostgreSQL database. The application does not run this migration
+automatically. Focused offline tests can be run with
+`cd server-example && node --test test/review-utils.test.js test/review-routes.test.js`.

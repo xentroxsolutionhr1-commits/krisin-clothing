@@ -21,6 +21,7 @@ const { v2: cloudinary } = require("cloudinary");
 const { Resend } = require("resend");
 const pool = require("./db");
 const Razorpay = require("razorpay");
+const registerReviewRoutes = require("./review-routes");
 
 const app = express();
 app.use(cors());
@@ -1139,6 +1140,8 @@ app.get("/api/products", async (req, res) => {
   }
 });
 
+registerReviewRoutes(app, { pool, jwt, jwtSecret: JWT_SECRET, requireAdminAuth });
+
 // 9. Admin Save Product â€” Create or Update
 app.post("/api/admin/products", requireAdminAuth, async (req, res) => {
   try {
@@ -1862,6 +1865,15 @@ app.post("/api/orders", async (req, res) => {
       });
     }
 
+    const reviewClaimToken = body.review_claim_token || "";
+    if (reviewClaimToken &&
+      (typeof reviewClaimToken !== "string" || !/^[A-Za-z0-9_-]{43,128}$/.test(reviewClaimToken))) {
+      return res.status(400).json({ error: "Invalid guest review claim." });
+    }
+    const reviewClaimHash = reviewClaimToken
+      ? crypto.createHash("sha256").update(reviewClaimToken).digest("hex")
+      : null;
+
     customerName = customerName || "Customer";
 
     const shippingAddress =
@@ -2065,12 +2077,13 @@ app.post("/api/orders", async (req, res) => {
         printing_fee,
         customer_message,
         custom_details,
+        review_claim_hash,
         created_at
       )
       VALUES (
         $1, $2, $3, $4, $5::jsonb, $6::jsonb,
         $7, $8, $9, $10, $11, $12, $13,
-        $14, $15, $16, $17, $18, $19, $20, $21, $22::jsonb, NOW()
+        $14, $15, $16, $17, $18, $19, $20, $21, $22::jsonb, $23, NOW()
       )
       RETURNING id
     `, [
@@ -2095,7 +2108,8 @@ app.post("/api/orders", async (req, res) => {
       customImageUrl,
       calculatedPrintingFee,
       customerMessage,
-      customDetails ? JSON.stringify(customDetails) : null
+      customDetails ? JSON.stringify(customDetails) : null,
+      reviewClaimHash
     ]);
 
     res.status(201).json({
