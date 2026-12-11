@@ -16,7 +16,6 @@
     .cust-hero{background:linear-gradient(135deg,#0f1622 0%,#1b2640 60%,#14244b 100%);color:#fff;padding:56px 0 48px;text-align:center}
     .cust-hero h1{font-family:var(--font-display);font-size:clamp(28px,5vw,48px);font-weight:800;letter-spacing:-.02em;margin:0 0 10px}
     .cust-hero p{font-size:15px;opacity:.75;max-width:540px;margin:0 auto;line-height:1.6}
-    .hero-badge{display:inline-flex;align-items:center;gap:7px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);border-radius:100px;padding:5px 14px;font-size:12.5px;font-weight:600;margin-bottom:18px}
     .cust-steps{display:flex;align-items:center;justify-content:center;margin:32px 0 36px;padding:0 16px}
     .cust-step{display:flex;flex-direction:column;align-items:center;gap:6px;position:relative;flex:1;max-width:180px}
     .cust-step:not(:last-child)::after{content:'';position:absolute;top:15px;left:calc(50% + 15px);width:calc(100% - 30px);height:2px;background:var(--line);transition:background .3s}
@@ -75,8 +74,6 @@
     .cust-preview-thumb.visible{display:block}
     .cust-notice{background:#f0f4ff;border:1px solid #c7d4f5;border-radius:10px;padding:14px 16px;font-size:13px;color:#1e3a8a;margin-top:16px;line-height:1.5}
     .cust-cta-btn{width:100%;margin-top:18px;padding:14px;font-size:15px;font-weight:700;letter-spacing:.02em}
-    .cust-auth-notice{background:#fff7ed;border:1px solid #fcd34d;border-radius:10px;padding:14px 16px;font-size:13px;color:#92400e;margin-bottom:16px;display:none}
-    .cust-auth-notice.visible{display:block}
     .cust-skeleton{height:160px;background:linear-gradient(90deg,#f3f4f6 25%,#e5e7eb 50%,#f3f4f6 75%);background-size:200% 100%;animation:shimmer 1.2s infinite;border-radius:10px}
     @keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
     .cust-empty{text-align:center;padding:32px;color:var(--stone);font-size:14px}
@@ -133,7 +130,6 @@
 
   <section class="cust-hero">
     <div class="container">
-      <div class="hero-badge">&#10024; Custom Printing Service</div>
       <h1>Design Your Own Shirt</h1>
       <p>Upload your artwork, pick a base product, choose your size &mdash; we'll print and deliver it straight to your door.</p>
     </div>
@@ -160,7 +156,6 @@
       </div>
     </div>
     <div id="cust-form-area">
-      <div class="cust-auth-notice" id="cust-auth-notice"><strong>You're ordering as a guest.</strong> To track your order in My Orders, fill in your contact details below.</div>
       <div class="cust-layout">
         <div>
           <div class="cust-panel">
@@ -247,12 +242,6 @@
     var isLoggedIn=AUTH.isCustomerLoggedIn();
     var customer=isLoggedIn?AUTH.getCustomer():null;
     if(isLoggedIn){var al=document.getElementById('hdr-account-link');if(al)al.href='profile.html';}
-    if(!isLoggedIn){
-      document.getElementById('cust-auth-notice').classList.add('visible');
-      document.getElementById('cust-auth-notice').innerHTML='<strong>Your details and shipping address will be collected at checkout.</strong>';
-    }else{
-      document.getElementById('cust-auth-notice').classList.remove('visible');
-    }
     var selProd=null,selSize=null,selPos='Front Centre',designUrl='',printFee=200;
     fetch(API_BASE+'/api/config/printing-fee').then(function(r){return r.json();}).then(function(d){
       printFee=Number(d.printing_fee)||200;
