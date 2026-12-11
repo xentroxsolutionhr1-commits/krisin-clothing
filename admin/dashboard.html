@@ -479,7 +479,28 @@
           <div class="a-field full">
             <label for="pf-image">Image URL</label>
             <input type="url" id="pf-image" placeholder="https://?">
-            <span class="a-field-hint">Leave blank to use a placeholder image.</span>
+            <span class="a-field-hint">Use an image URL or choose an image from your device. A successfully uploaded device image replaces this URL.</span>
+          </div>
+          <div class="a-field full">
+            <label for="pf-image-file">Upload Image from Device</label>
+            <input type="file" id="pf-image-file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" hidden>
+            <div class="a-image-upload">
+              <button type="button" class="a-btn" id="pf-image-choose">Choose Image</button>
+              <span class="a-field-hint">JPG, JPEG, PNG or WEBP · Maximum 5 MB</span>
+            </div>
+            <div class="a-image-preview" id="pf-image-preview-wrap" hidden>
+              <img id="pf-image-preview" alt="Selected product image preview">
+              <div class="a-image-preview-info">
+                <strong id="pf-image-filename"></strong>
+                <span>Preview before saving</span>
+              </div>
+              <div class="a-image-preview-actions">
+                <button type="button" class="a-btn small" id="pf-image-change">Change image</button>
+                <button type="button" class="a-btn small danger" id="pf-image-remove">Remove</button>
+              </div>
+            </div>
+            <progress class="a-image-progress" id="pf-image-progress" max="100" value="0" hidden></progress>
+            <p class="a-image-upload-status" id="pf-image-status" role="status" aria-live="polite"></p>
           </div>
           <div class="a-field full">
             <label>Sizes available</label>
@@ -679,7 +700,28 @@
       return Array.from(fromData);
     }
 
-    function saveProduct(product, isNew) {
+    async function saveProduct(product, isNew) {
+      const token = getAdminToken();
+      if (token) {
+        const response = await fetch(`${ADMIN_API}/api/admin/products`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${token}`
+          },
+          body: JSON.stringify(product)
+        });
+        let result = {};
+        try {
+          result = await response.json();
+        } catch {
+          throw new Error("The server returned an invalid response while saving the product.");
+        }
+        if (!response.ok) {
+          throw new Error(result.error || "Could not save product to the server.");
+        }
+      }
+
       if (isNew) {
         const custom = lsGet(LS_CUSTOM, []);
         custom.push(product);
@@ -694,19 +736,6 @@
           overrides[product.id] = product;
           lsSet(LS_OVERRIDES, overrides);
         }
-      }
-
-      // Sync to SQLite backend if admin token is present
-      const token = getAdminToken();
-      if (token) {
-        fetch(`${ADMIN_API}/api/admin/products`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${token}`
-          },
-          body: JSON.stringify(product)
-        }).catch(() => {});
       }
     }
 
@@ -1655,6 +1684,140 @@
        ========================================================= */
     const productModal = document.getElementById("product-modal-backdrop");
     const productForm = document.getElementById("product-form");
+    const productImageUrlInput = document.getElementById("pf-image");
+    const productImageFileInput = document.getElementById("pf-image-file");
+    const productImagePreview = document.getElementById("pf-image-preview");
+    const productImagePreviewWrap = document.getElementById("pf-image-preview-wrap");
+    const productImageFilename = document.getElementById("pf-image-filename");
+    const productImageProgress = document.getElementById("pf-image-progress");
+    const productImageStatus = document.getElementById("pf-image-status");
+    const PRODUCT_IMAGE_MAX_SIZE = 5 * 1024 * 1024;
+    const PRODUCT_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+    let selectedProductImage = null;
+    let uploadedProductImageUrl = "";
+    let previousProductImageUrl = "";
+    let productImagePreviewUrl = "";
+    let productImageUploadRequest = null;
+    let productImageUploadSequence = 0;
+
+    function setProductImageStatus(message, type) {
+      productImageStatus.textContent = message;
+      productImageStatus.className = `a-image-upload-status${type ? ` ${type}` : ""}`;
+    }
+
+    function clearProductImageSelection(restorePreviousUrl) {
+      productImageUploadSequence += 1;
+      if (productImageUploadRequest && productImageUploadRequest.readyState !== XMLHttpRequest.DONE) {
+        productImageUploadRequest.abort();
+      }
+      productImageUploadRequest = null;
+      if (productImagePreviewUrl) URL.revokeObjectURL(productImagePreviewUrl);
+      productImagePreviewUrl = "";
+      selectedProductImage = null;
+      uploadedProductImageUrl = "";
+      if (restorePreviousUrl) productImageUrlInput.value = previousProductImageUrl;
+      previousProductImageUrl = "";
+      productImageFileInput.value = "";
+      productImagePreview.removeAttribute("src");
+      productImagePreviewWrap.hidden = true;
+      productImageProgress.hidden = true;
+      productImageProgress.value = 0;
+      setProductImageStatus("", "");
+    }
+
+    function uploadSelectedProductImage(file) {
+      const token = getAdminToken();
+      if (!token) {
+        setProductImageStatus("Your admin session has expired. Sign in again before uploading.", "error");
+        return;
+      }
+
+      const requestSequence = productImageUploadSequence;
+      const request = new XMLHttpRequest();
+      productImageUploadRequest = request;
+      productImageProgress.value = 0;
+      productImageProgress.hidden = false;
+      setProductImageStatus("Uploading image…", "");
+      request.open("POST", `${ADMIN_API}/api/admin/uploads/product-image`);
+      request.setRequestHeader("Authorization", `Bearer ${token}`);
+      request.upload.addEventListener("progress", event => {
+        if (requestSequence !== productImageUploadSequence || !event.lengthComputable) return;
+        const progress = Math.round((event.loaded / event.total) * 100);
+        productImageProgress.value = progress;
+        productImageProgress.setAttribute("aria-valuenow", String(progress));
+      });
+      request.addEventListener("load", () => {
+        if (requestSequence !== productImageUploadSequence) return;
+        productImageUploadRequest = null;
+        let result;
+        try {
+          result = JSON.parse(request.responseText);
+        } catch {
+          setProductImageStatus("The server returned an invalid image upload response.", "error");
+          return;
+        }
+        if (request.status !== 201 || !result || typeof result.image_url !== "string" || !/^https:\/\//i.test(result.image_url)) {
+          setProductImageStatus(result.error || "Could not upload this image. Please try again.", "error");
+          return;
+        }
+        uploadedProductImageUrl = result.image_url;
+        productImageUrlInput.value = uploadedProductImageUrl;
+        productImageProgress.value = 100;
+        productImageProgress.setAttribute("aria-valuenow", "100");
+        setProductImageStatus("Image uploaded successfully. It will be saved with the product.", "success");
+      });
+      request.addEventListener("error", () => {
+        if (requestSequence === productImageUploadSequence) {
+          setProductImageStatus("Network error while uploading the image. Please try again.", "error");
+          productImageUploadRequest = null;
+        }
+      });
+      request.addEventListener("abort", () => {
+        if (requestSequence === productImageUploadSequence) {
+          setProductImageStatus("Image upload was cancelled.", "error");
+          productImageUploadRequest = null;
+        }
+      });
+      const formData = new FormData();
+      formData.append("image", file, file.name);
+      request.send(formData);
+    }
+
+    function handleProductImageSelection() {
+      const file = productImageFileInput.files && productImageFileInput.files[0];
+      productImageFileInput.value = "";
+      if (!file) return;
+      if (!PRODUCT_IMAGE_TYPES.has(file.type.toLowerCase())) {
+        setProductImageStatus("Choose a valid JPG, JPEG, PNG or WEBP image.", "error");
+        return;
+      }
+      if (file.size > PRODUCT_IMAGE_MAX_SIZE) {
+        setProductImageStatus("Image is too large. The maximum size is 5 MB.", "error");
+        return;
+      }
+
+      clearProductImageSelection(false);
+      selectedProductImage = file;
+      previousProductImageUrl = productImageUrlInput.value.trim();
+      productImagePreviewUrl = URL.createObjectURL(file);
+      productImagePreview.src = productImagePreviewUrl;
+      productImageFilename.textContent = file.name;
+      productImagePreviewWrap.hidden = false;
+      uploadSelectedProductImage(file);
+    }
+
+    document.getElementById("pf-image-choose").addEventListener("click", () => productImageFileInput.click());
+    document.getElementById("pf-image-change").addEventListener("click", () => productImageFileInput.click());
+    document.getElementById("pf-image-remove").addEventListener("click", () => {
+      clearProductImageSelection(true);
+      setProductImageStatus("Device image removed. The previous Image URL is selected.", "success");
+    });
+    productImageFileInput.addEventListener("change", handleProductImageSelection);
+    productImageUrlInput.addEventListener("input", () => {
+      if (!selectedProductImage) return;
+      clearProductImageSelection(false);
+      setProductImageStatus("Image URL selected. Device image selection cleared.", "success");
+    });
 
     function populateCategoryOptions() {
       const sel = document.getElementById("pf-category");
@@ -1664,6 +1827,7 @@
     }
 
     function openProductModal(product) {
+      clearProductImageSelection(false);
       productForm.reset();
       document.querySelectorAll("#pf-sizes input").forEach(cb => cb.checked = false);
       populateCategoryOptions();
@@ -1692,7 +1856,10 @@
       }
       productModal.classList.add("open");
     }
-    function closeProductModal() { productModal.classList.remove("open"); }
+    function closeProductModal() {
+      clearProductImageSelection(false);
+      productModal.classList.remove("open");
+    }
 
     document.getElementById("btn-add-product").addEventListener("click", () => openProductModal(null));
     document.getElementById("product-modal-close").addEventListener("click", closeProductModal);
@@ -1712,8 +1879,14 @@
       }
     });
 
-    productForm.addEventListener("submit", (e) => {
+    productForm.addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (selectedProductImage && !uploadedProductImageUrl) {
+        toast(productImageUploadRequest ? "Please wait for the image upload to finish." : "The selected image was not uploaded. Retry or remove it before saving.", "error");
+        return;
+      }
+
+      const saveButton = document.getElementById("product-save");
       const id = document.getElementById("pf-id").value;
       const isNew = !id;
       const sizes = Array.from(document.querySelectorAll("#pf-sizes input:checked")).map(cb => cb.value);
@@ -1738,10 +1911,19 @@
         bestSeller: document.getElementById("pf-bestseller").checked
       };
 
-      saveProduct(product, isNew);
-      closeProductModal();
-      refreshProductViews();
-      toast(isNew ? "Product added." : "Product updated.");
+      saveButton.disabled = true;
+      saveButton.textContent = "Saving…";
+      try {
+        await saveProduct(product, isNew);
+        closeProductModal();
+        refreshProductViews();
+        toast(isNew ? "Product added." : "Product updated.");
+      } catch (error) {
+        toast(error.message || "Could not save product.", "error");
+      } finally {
+        saveButton.disabled = false;
+        saveButton.textContent = "Save product";
+      }
     });
 
     /* ---------- Delete modal ---------- */

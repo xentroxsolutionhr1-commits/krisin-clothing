@@ -32,6 +32,7 @@
     .cust-panel-title{font-family:var(--font-display);font-size:17px;font-weight:700;display:flex;align-items:center;gap:10px;margin-bottom:20px}
     .cust-panel-num{width:26px;height:26px;border-radius:50%;background:var(--black);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0}
     .cust-product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}
+    .cust-product-option{min-width:0}
     .cust-product-card{border:2px solid var(--line);border-radius:10px;cursor:pointer;transition:border-color .2s,box-shadow .2s,transform .15s;overflow:hidden;position:relative}
     .cust-product-card:hover{border-color:#9ca3af;transform:translateY(-2px);box-shadow:0 6px 18px rgba(0,0,0,.08)}
     .cust-product-card.selected{border-color:var(--black);box-shadow:0 0 0 1px var(--black)}
@@ -40,6 +41,8 @@
     .cust-product-info{padding:8px 10px 10px}
     .cust-product-name{font-weight:700;font-size:12px;line-height:1.3;margin-bottom:3px}
     .cust-product-price{font-size:12px;color:var(--stone)}
+    .cust-picker-share{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:8px 6px;color:var(--charcoal);font-size:12px;font-weight:600}
+    .cust-picker-share:hover{color:var(--black);background:var(--fog)}
     .cust-size-grid{display:flex;flex-wrap:wrap;gap:8px}
     .cust-size-chip{border:1.5px solid var(--line);border-radius:6px;padding:6px 14px;font-size:13px;font-weight:600;cursor:pointer;background:#fff;transition:all .18s;user-select:none}
     .cust-size-chip:hover{border-color:#9ca3af;background:#f9fafb}
@@ -266,7 +269,7 @@
       grid.style.display='grid';
       grid.innerHTML=list.map(function(p){
         var img=(p.images&&p.images[0])||'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?q=80&w=400&auto=format&fit=crop';
-        return'<div class="cust-product-card" data-pid="'+esc(p.id)+'" tabindex="0" role="radio" aria-checked="false"><img class="cust-product-img" src="'+esc(img)+'" alt="'+esc(p.name)+'" loading="lazy"><div class="cust-product-info"><div class="cust-product-name">'+esc(p.name)+'</div><div class="cust-product-price">'+money(p.price)+'</div></div></div>';
+        return'<div class="cust-product-option"><div class="cust-product-card" data-pid="'+esc(p.id)+'" tabindex="0" role="radio" aria-checked="false"><img class="cust-product-img" src="'+esc(img)+'" alt="'+esc(p.name)+'" loading="lazy"><div class="cust-product-info"><div class="cust-product-name">'+esc(p.name)+'</div><div class="cust-product-price">'+money(p.price)+'</div></div></div>'+shareButtonHTML(p,'cust-picker-share')+'</div>';
       }).join('');
       window._custProds=list;
       grid.addEventListener('click',function(e){var c=e.target.closest('.cust-product-card');if(c)selProduct(c.dataset.pid);});

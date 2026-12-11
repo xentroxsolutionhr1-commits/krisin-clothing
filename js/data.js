@@ -246,7 +246,7 @@ function getStoreCategories() {
 }
 
 function getProduct(id) {
-  return getAdminProducts().find((p) => p.id === id);
+  return getAdminProducts().find((p) => String(p.id) === String(id));
 }
 
 function formatPrice(n) {
@@ -277,6 +277,15 @@ function getAdminProducts() {
   }
 }
 
+function cacheBackendProducts(products) {
+  if (!Array.isArray(products) || !products.length) return;
+  var existing = JSON.parse(localStorage.getItem("krisin_admin_custom_products_v1") || "[]");
+  var map = {};
+  existing.forEach(function(p) { map[p.id] = p; });
+  products.forEach(function(p) { map[p.id] = p; });
+  localStorage.setItem("krisin_admin_custom_products_v1", JSON.stringify(Object.values(map)));
+}
+
 /**
  * Syncs any products stored in SQLite backend into localStorage
  */
@@ -286,15 +295,7 @@ function syncProductsFromBackend() {
     fetch(apiBase + "/api/products")
       .then(function(res) { if (!res.ok) throw new Error("Status " + res.status); return res.json(); })
       .then(function(data) {
-        if (Array.isArray(data) && data.length) {
-          // Store in custom products
-          var existing = JSON.parse(localStorage.getItem("krisin_admin_custom_products_v1") || "[]");
-          var map = {};
-          existing.forEach(function(p) { map[p.id] = p; });
-          data.forEach(function(p) { map[p.id] = p; });
-          var merged = Object.values(map);
-          localStorage.setItem("krisin_admin_custom_products_v1", JSON.stringify(merged));
-        }
+        cacheBackendProducts(data);
       })
       .catch(function() {});
   } catch (e) {}

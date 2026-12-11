@@ -114,6 +114,11 @@
         <button class="filter-chip active" data-cat="all">All</button>
       </div>
       <div class="toolbar-right">
+        <button type="button" class="mobile-filters-button" id="filter-drawer-open" aria-controls="shop-filter-sidebar" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+          <span>Filters</span>
+          <span class="mobile-filter-count" id="mobile-filter-count" hidden>0</span>
+        </button>
         <span class="result-count"><span id="result-count">0</span> items</span>
         <select id="sort-select" aria-label="Sort products">
           <option value="featured">Sort: Featured</option>
@@ -124,41 +129,57 @@
       </div>
     </div>
 
+    <div class="filter-drawer-backdrop" id="filter-drawer-backdrop" hidden></div>
     <div class="container shop-layout">
-      <aside class="shop-sidebar" aria-label="Product filters">
+      <aside class="shop-sidebar" id="shop-filter-sidebar" aria-label="Product filters" aria-hidden="false">
         <div class="filter-header">
           <h2 class="filter-heading">Filters</h2>
-          <button type="button" class="filter-mobile-toggle" id="filter-mobile-toggle" aria-expanded="true" aria-label="Toggle filters">
-            <span class="toggle-text">Hide</span>
-            <svg class="toggle-icon" viewBox="0 0 24 24">
-              <path d="M18 15l-6-6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
+          <button type="button" class="filter-drawer-close" id="filter-drawer-close" aria-label="Close filters">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
           </button>
         </div>
         <div class="filter-divider"></div>
 
         <div class="filter-groups" id="filter-groups-wrapper">
-          <div class="filter-group">
-            <h5 class="filter-group-title">Size</h5>
-            <div id="size-filters" class="filter-options"></div>
-          </div>
+          <section class="filter-group filter-accordion-section category-filter-section">
+            <button type="button" class="filter-accordion-trigger" aria-expanded="false" aria-controls="category-filter-options">
+              <span>Category</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div id="category-filter-options" class="filter-accordion-content"></div>
+          </section>
           <div class="filter-divider"></div>
 
-          <div class="filter-group">
-            <h5 class="filter-group-title">Color</h5>
-            <div id="color-filters" class="filter-options"></div>
-          </div>
+          <section class="filter-group filter-accordion-section">
+            <button type="button" class="filter-accordion-trigger" aria-expanded="false" aria-controls="size-filters">
+              <span>Size</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div id="size-filters" class="filter-options filter-accordion-content size-filter-options"></div>
+          </section>
           <div class="filter-divider"></div>
 
-          <div class="filter-group">
-            <h5 class="filter-group-title">Price</h5>
-            <div id="price-filters" class="filter-options">
+          <section class="filter-group filter-accordion-section">
+            <button type="button" class="filter-accordion-trigger" aria-expanded="false" aria-controls="color-filters">
+              <span>Color</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div id="color-filters" class="filter-options filter-accordion-content color-filter-options"></div>
+          </section>
+          <div class="filter-divider"></div>
+
+          <section class="filter-group filter-accordion-section">
+            <button type="button" class="filter-accordion-trigger" aria-expanded="false" aria-controls="price-filters">
+              <span>Price</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div id="price-filters" class="filter-options filter-accordion-content price-filter-options">
               <label class="check-row"><input type="radio" name="price" value="all" checked> All Prices</label>
               <label class="check-row"><input type="radio" name="price" value="0-1000"> Under ₹1,000</label>
               <label class="check-row"><input type="radio" name="price" value="1000-1500"> ₹1,000 – ₹1,500</label>
               <label class="check-row"><input type="radio" name="price" value="1500-9999"> ₹1,500 &amp; above</label>
             </div>
-          </div>
+          </section>
+        </div>
+        <div class="filter-actions">
+          <button type="button" class="filter-clear-button" id="filter-clear-all">Clear All</button>
+          <button type="button" class="filter-apply-button" id="filter-apply">Apply Filters</button>
         </div>
       </aside>
       <div class="shop-content">
@@ -225,10 +246,22 @@
       const chipsEl = document.getElementById("category-chips");
       const sizeEl = document.getElementById("size-filters");
       const colorEl = document.getElementById("color-filters");
+      const categoryFilterOptions = document.getElementById("category-filter-options");
       const grid = document.getElementById("shop-grid");
       const sortSelect = document.getElementById("sort-select");
       const searchInput = document.getElementById("shop-search");
       const searchBar = document.querySelector(".search-bar");
+      const filterSidebar = document.getElementById("shop-filter-sidebar");
+      const filterBackdrop = document.getElementById("filter-drawer-backdrop");
+      const filterOpenButton = document.getElementById("filter-drawer-open");
+      const filterCloseButton = document.getElementById("filter-drawer-close");
+      const filterApplyButton = document.getElementById("filter-apply");
+      const filterClearButton = document.getElementById("filter-clear-all");
+      const mobileFilterCount = document.getElementById("mobile-filter-count");
+      const mobileFilterMedia = window.matchMedia("(max-width: 900px)");
+      const toolbarRight = document.querySelector(".toolbar-right");
+      let filterDrawerOpen = false;
+      let previousBodyOverflow = "";
 
       let state = {
         cat: params.get("cat") || "all",
@@ -242,6 +275,53 @@
       };
 
       let lastQuery = state.q;
+
+      function selectedFilterCount() {
+        return (state.cat !== "all" ? 1 : 0) + state.sizes.size + state.colors.size + (state.price !== "all" ? 1 : 0);
+      }
+
+      function updateFilterCount() {
+        const count = selectedFilterCount();
+        mobileFilterCount.textContent = String(count);
+        mobileFilterCount.hidden = count === 0;
+        filterOpenButton.setAttribute("aria-label", count ? `Open filters, ${count} selected` : "Open filters");
+      }
+
+      function syncFilterLayout() {
+        const isMobile = mobileFilterMedia.matches;
+        if (isMobile) {
+          categoryFilterOptions.appendChild(chipsEl);
+        } else if (chipsEl.parentElement !== toolbarRight.parentElement) {
+          toolbarRight.parentElement.insertBefore(chipsEl, toolbarRight);
+        }
+
+        document.querySelectorAll(".filter-accordion-section").forEach(section => {
+          const trigger = section.querySelector(".filter-accordion-trigger");
+          section.classList.remove("open");
+          trigger.setAttribute("aria-expanded", String(!isMobile));
+          trigger.disabled = !isMobile;
+        });
+        if (!isMobile && filterDrawerOpen) setFilterDrawerOpen(false, false);
+        filterSidebar.setAttribute("aria-hidden", String(isMobile && !filterDrawerOpen));
+      }
+
+      function setFilterDrawerOpen(open, restoreFocus = true) {
+        if (open && !mobileFilterMedia.matches) return;
+        filterDrawerOpen = open;
+        filterSidebar.classList.toggle("open", open);
+        filterBackdrop.classList.toggle("open", open);
+        filterBackdrop.hidden = !open;
+        filterOpenButton.setAttribute("aria-expanded", String(open));
+        filterSidebar.setAttribute("aria-hidden", String(mobileFilterMedia.matches && !open));
+        if (open) {
+          previousBodyOverflow = document.body.style.overflow;
+          document.body.style.overflow = "hidden";
+          filterCloseButton.focus();
+        } else {
+          document.body.style.overflow = previousBodyOverflow;
+          if (restoreFocus && mobileFilterMedia.matches) filterOpenButton.focus();
+        }
+      }
 
       function updateHeading() {
         const titleEl = document.getElementById("shop-title");
@@ -335,30 +415,36 @@
         btn.classList.add("active");
         render();
       });
+      categoryFilterOptions.addEventListener("click", e => {
+        const chip = e.target.closest(".filter-chip");
+        if (chip) setFilterDrawerOpen(false);
+      });
 
       const allSizes = [...new Set(getAdminProducts().flatMap(p => p.sizes))].filter(s => s !== "One Size");
       allSizes.forEach(size => {
         const label = document.createElement("label");
-        label.className = "check-row";
+        label.className = "check-row filter-choice-chip size-filter-chip";
         label.innerHTML = `<input type="checkbox" value="${size}"> ${size}`;
         sizeEl.appendChild(label);
       });
       sizeEl.addEventListener("change", (e) => {
         const cb = e.target;
         if (cb.checked) state.sizes.add(cb.value); else state.sizes.delete(cb.value);
+        cb.closest(".filter-choice-chip").classList.toggle("selected", cb.checked);
         render();
       });
 
       const allColors = [...new Map(getAdminProducts().flatMap(p => p.colors).map(c => [c.name, c])).values()];
       allColors.forEach(c => {
         const label = document.createElement("label");
-        label.className = "check-row";
+        label.className = "check-row filter-choice-chip color-filter-chip";
         label.innerHTML = `<input type="checkbox" value="${c.name}"><span class="swatch" style="background:${c.hex}"></span> ${c.name}`;
         colorEl.appendChild(label);
       });
       colorEl.addEventListener("change", (e) => {
         const cb = e.target;
         if (cb.checked) state.colors.add(cb.value); else state.colors.delete(cb.value);
+        cb.closest(".filter-choice-chip").classList.toggle("selected", cb.checked);
         render();
       });
 
@@ -401,21 +487,52 @@
         if (state.sort === "newest") list.sort((a, b) => (b.isNew === true) - (a.isNew === true));
 
         document.getElementById("result-count").textContent = list.length;
+        updateFilterCount();
         renderProductGrid(grid, list);
       }
 
-      const mobileToggle = document.getElementById("filter-mobile-toggle");
-      const filterGroups = document.getElementById("filter-groups-wrapper");
-      if (mobileToggle && filterGroups) {
-        mobileToggle.addEventListener("click", () => {
-          const isExpanded = mobileToggle.getAttribute("aria-expanded") === "true";
-          const nextState = !isExpanded;
-          mobileToggle.setAttribute("aria-expanded", String(nextState));
-          filterGroups.classList.toggle("collapsed", !nextState);
-          const txt = mobileToggle.querySelector(".toggle-text");
-          if (txt) txt.textContent = nextState ? "Hide" : "Show";
+      document.querySelectorAll(".filter-accordion-trigger").forEach(trigger => {
+        trigger.addEventListener("click", () => {
+          if (!mobileFilterMedia.matches) return;
+          const section = trigger.closest(".filter-accordion-section");
+          const isExpanded = trigger.getAttribute("aria-expanded") === "true";
+          section.classList.toggle("open", !isExpanded);
+          trigger.setAttribute("aria-expanded", String(!isExpanded));
         });
+      });
+
+      filterOpenButton.addEventListener("click", () => setFilterDrawerOpen(true));
+      filterCloseButton.addEventListener("click", () => setFilterDrawerOpen(false));
+      filterApplyButton.addEventListener("click", () => setFilterDrawerOpen(false));
+      filterBackdrop.addEventListener("click", () => setFilterDrawerOpen(false));
+      filterClearButton.addEventListener("click", () => {
+        state.cat = "all";
+        state.sizes.clear();
+        state.colors.clear();
+        state.price = "all";
+        chipsEl.querySelectorAll(".filter-chip").forEach(chip => {
+          chip.classList.toggle("active", chip.dataset.cat === "all");
+        });
+        sizeEl.querySelectorAll('input[type="checkbox"]').forEach(input => {
+          input.checked = false;
+          input.closest(".filter-choice-chip").classList.remove("selected");
+        });
+        colorEl.querySelectorAll('input[type="checkbox"]').forEach(input => {
+          input.checked = false;
+          input.closest(".filter-choice-chip").classList.remove("selected");
+        });
+        document.querySelector('input[name="price"][value="all"]').checked = true;
+        render();
+      });
+      document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && filterDrawerOpen) setFilterDrawerOpen(false);
+      });
+      if (mobileFilterMedia.addEventListener) {
+        mobileFilterMedia.addEventListener("change", syncFilterLayout);
+      } else {
+        mobileFilterMedia.addListener(syncFilterLayout);
       }
+      syncFilterLayout();
 
       updateHeading();
       render();

@@ -22,6 +22,7 @@ const { Resend } = require("resend");
 const pool = require("./db");
 const Razorpay = require("razorpay");
 const registerReviewRoutes = require("./review-routes");
+const { registerProductImageUpload } = require("./product-image-upload");
 
 const app = express();
 app.use(cors());
@@ -1141,6 +1142,7 @@ app.get("/api/products", async (req, res) => {
 });
 
 registerReviewRoutes(app, { pool, jwt, jwtSecret: JWT_SECRET, requireAdminAuth });
+registerProductImageUpload(app, { requireAdminAuth, cloudinary, cloudinaryConfigured });
 
 // 9. Admin Save Product â€” Create or Update
 app.post("/api/admin/products", requireAdminAuth, async (req, res) => {

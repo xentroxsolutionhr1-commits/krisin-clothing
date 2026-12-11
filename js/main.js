@@ -130,6 +130,109 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.remove("show"), 2400);
 }
 
+function shareButtonHTML(product, className) {
+  const escapeAttribute = value => String(value == null ? "" : value).replace(/[&<>"']/g, m => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[m]));
+  return `<button type="button" class="${className}" data-share-product="${escapeAttribute(product.id)}" data-share-name="${escapeAttribute(product.name)}" data-share-price="${escapeAttribute(product.price)}" aria-label="Share ${escapeAttribute(product.name)}">
+    <svg class="share-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.4m-6.6 7 6.6 4.4"/></svg>
+    <span>Share</span>
+  </button>`;
+}
+
+function productShareUrl(productId) {
+  const url = new URL("product.html", window.location.href);
+  url.search = new URLSearchParams({ id: String(productId) }).toString();
+  return url.href;
+}
+
+function openShareOptions(product, url, message) {
+  const escapeHtml = value => String(value == null ? "" : value).replace(/[&<>"']/g, m => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[m]));
+  const backdrop = document.createElement("div");
+  backdrop.className = "share-dialog-backdrop";
+  backdrop.innerHTML = `
+    <section class="share-dialog" role="dialog" aria-modal="true" aria-labelledby="share-dialog-title">
+      <button type="button" class="share-dialog-close" aria-label="Close sharing options">&times;</button>
+      <h2 class="heading" id="share-dialog-title">Share this product</h2>
+      <p class="sub share-dialog-product">${escapeHtml(product.name)} · ${escapeHtml(formatPrice(product.price))}</p>
+      <label class="share-link-label" for="share-product-url">Product link</label>
+      <input id="share-product-url" class="share-product-url" type="url" readonly value="${escapeHtml(url)}">
+      <div class="share-dialog-actions">
+        <button type="button" class="btn btn-primary" data-copy-product-link>Copy link</button>
+        <a class="btn btn-outline" href="https://wa.me/?text=${encodeURIComponent(message)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+      </div>
+      <p class="share-dialog-status" role="status" aria-live="polite"></p>
+    </section>`;
+
+  const close = () => {
+    document.removeEventListener("keydown", onKeyDown);
+    backdrop.remove();
+  };
+  const onKeyDown = event => {
+    if (event.key === "Escape") close();
+  };
+  backdrop.addEventListener("click", event => {
+    if (event.target === backdrop || event.target.closest(".share-dialog-close")) close();
+  });
+  backdrop.querySelector("[data-copy-product-link]").addEventListener("click", async () => {
+    const input = backdrop.querySelector(".share-product-url");
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        input.focus();
+        input.select();
+        if (!document.execCommand("copy")) throw new Error("Clipboard copy was not available.");
+      }
+      close();
+      showToast("Product link copied successfully!");
+    } catch (error) {
+      const status = backdrop.querySelector(".share-dialog-status");
+      status.textContent = "Unable to copy automatically. Select and copy the link above.";
+      input.focus();
+      input.select();
+    }
+  });
+  document.addEventListener("keydown", onKeyDown);
+  document.body.appendChild(backdrop);
+  backdrop.querySelector(".share-dialog-close").focus();
+}
+
+async function shareProduct(product) {
+  const url = productShareUrl(product.id);
+  const price = formatPrice(product.price);
+  const message = `${product.name} - ${price}\nCheck out this product at Krisin Clothing!\n${url}`;
+  if (navigator.share) {
+    try {
+      await navigator.share({
+        title: product.name,
+        text: `${product.name} - ${price}\nCheck out this product at Krisin Clothing!`,
+        url
+      });
+      return;
+    } catch (error) {
+      if (error && error.name === "AbortError") return;
+    }
+  }
+  openShareOptions(product, url, message);
+}
+
+window.shareProduct = shareProduct;
+
+document.addEventListener("click", event => {
+  const button = event.target.closest("[data-share-product]");
+  if (!button) return;
+  event.preventDefault();
+  event.stopPropagation();
+  shareProduct({
+    id: button.dataset.shareProduct,
+    name: button.dataset.shareName,
+    price: button.dataset.sharePrice
+  });
+});
+
 /* ---------- Product card markup ---------- */
 function productCardHTML(p) {
   const wished = STORE.isWishlisted(p.id);
@@ -141,19 +244,20 @@ function productCardHTML(p) {
     : formatPrice(p.price);
   return `
   <div class="product-card" data-product-id="${p.id}">
-    <a href="product.html?id=${p.id}" aria-label="${p.name}">
-      <div class="product-media">
+    <div class="product-media">
+      <a class="product-media-link" href="product.html?id=${encodeURIComponent(p.id)}" aria-label="${p.name}">
         ${tag}
-        <button class="wish-toggle ${wished ? "active" : ""}" data-wish="${p.id}" aria-label="Toggle wishlist" onclick="event.preventDefault();handleWishClick(this,'${p.id}')">
-          <svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-10-9.2C.4 8.4 2 4.5 6 4c2.4-.3 4.2 1 6 3 1.8-2 3.6-3.3 6-3 4 .5 5.6 4.4 4 7.8C19.5 16.4 12 21 12 21z"/></svg>
-        </button>
         <img class="img-a" src="${p.images[0]}" alt="${p.name}" loading="lazy">
         <img class="img-b" src="${p.images[1] || p.images[0]}" alt="" loading="lazy">
-      </div>
-      <div class="product-info">
-        <span class="name">${p.name}</span>
-        <span class="price mono-price">${priceHTML}</span>
-      </div>
+      </a>
+      <button class="wish-toggle ${wished ? "active" : ""}" data-wish="${p.id}" aria-label="Toggle wishlist" onclick="event.preventDefault();handleWishClick(this,'${p.id}')">
+        <svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-10-9.2C.4 8.4 2 4.5 6 4c2.4-.3 4.2 1 6 3 1.8-2 3.6-3.3 6-3 4 .5 5.6 4.4 4 7.8C19.5 16.4 12 21 12 21z"/></svg>
+      </button>
+      ${shareButtonHTML(p, "product-share-button")}
+    </div>
+    <a href="product.html?id=${encodeURIComponent(p.id)}" class="product-info">
+      <span class="name">${p.name}</span>
+      <span class="price mono-price">${priceHTML}</span>
     </a>
   </div>`;
 }

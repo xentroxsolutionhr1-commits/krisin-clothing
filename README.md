@@ -19,13 +19,18 @@ Since Express serves the frontend files from the parent directory, you can open:
 
 *(If you run a separate frontend static server such as `npx http-server . -p 8000`, the frontend automatically communicates with the backend via CORS at `http://localhost:4000`)*.
 
-### Custom design image storage
+### Cloudinary image storage
 
-Custom design uploads are sent to Cloudinary by the Express upload endpoint and
-stored in the `krisin-clothing/designs` folder. Configure
+Custom design uploads are stored in the `krisin-clothing/designs` folder.
+Administrators can upload product images from the Add/Edit Product form; these
+are stored in `krisin-clothing/products` and their Cloudinary HTTPS URLs are
+saved in the existing PostgreSQL `products.images` field. Product uploads are
+limited to 5 MB and require administrator authentication. Both upload flows use
+in-memory file handling; image binaries are not stored in PostgreSQL or on the
+Render filesystem. Configure
 `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` only
-on the backend/Render service. The endpoint rejects invalid image types and
-files larger than 10 MB, and returns Cloudinary's HTTPS `secure_url`.
+on the backend/Render service. The custom-design endpoint accepts files up to
+10 MB; product images accept JPG, JPEG, PNG, and WebP files up to 5 MB.
 
 ---
 
